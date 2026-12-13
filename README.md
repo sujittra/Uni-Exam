@@ -102,6 +102,9 @@ Order matters: the live site talks to the database directly until the new build 
 4. Run [migrations/002_score_overrides.sql](migrations/002_score_overrides.sql) **before**
    deploying the appeal feature — saving an attempt writes that column, and without it every
    save fails. Unlike 001, this one goes first.
+5. Run [migrations/004_question_sections.sql](migrations/004_question_sections.sql) **before**
+   deploying exam sections. Saving an exam writes that column; without it the questions
+   are saved but the save reports an error and the sections and question order are lost.
 
 Teacher passwords were stored in plain text. Nothing has to be reset: the first successful
 login after the deploy replaces that row with a hash of the same password. Accounts that

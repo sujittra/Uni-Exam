@@ -652,6 +652,12 @@ export const StudentExam: React.FC<StudentExamProps> = ({ user, onLogout }) => {
     const isFirst = currentQuestionIdx === 0;
     const isLast = currentQuestionIdx === activeExam.questions.length - 1;
     const gate = submitGate();
+    // Which part of the exam this question is in. An exam that never split into parts has
+    // one untitled section, and shows nothing.
+    const sections = activeExam.questionSections || [];
+    const sectionIdx = sections.findIndex(s => s.id === q.sectionId);
+    const section = sectionIdx >= 0 ? sections[sectionIdx] : undefined;
+    const sectionLabel = section && (section.title.trim() || (sections.length > 1 ? `Section ${sectionIdx + 1}` : ''));
 
     return (
       <div className="min-h-screen bg-gray-50 flex flex-col">
@@ -696,6 +702,11 @@ export const StudentExam: React.FC<StudentExamProps> = ({ user, onLogout }) => {
 
                {/* Question Panel */}
                <div {...noCopy('space-y-4 bg-white rounded-2xl shadow-sm border border-gray-200 p-6')}>
+                  {sectionLabel && (
+                     <div className="-mt-1 pb-3 border-b border-gray-100">
+                        <span className="inline-block bg-purple-100 text-purple-700 text-sm font-bold px-3 py-1 rounded-lg whitespace-pre-wrap">{sectionLabel}</span>
+                     </div>
+                  )}
                   <div className="flex justify-between items-end">
                      <span className="text-sm font-bold text-gray-400">Question {currentQuestionIdx + 1} of {activeExam.questions.length}</span>
                      {syncingStatus && <span className="text-xs text-purple-500 animate-pulse">{syncingStatus}</span>}

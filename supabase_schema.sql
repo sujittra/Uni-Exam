@@ -41,7 +41,12 @@ create table public.exams (
   -- first tab_switch_limit exits are free, every one after costs tab_switch_penalty_minutes.
   -- A penalty of 0 switches it off, which is what every existing exam gets.
   tab_switch_limit int not null default 0,
-  tab_switch_penalty_minutes int not null default 0
+  tab_switch_penalty_minutes int not null default 0,
+  -- The exam's parts and the order of its questions, which the questions table does not
+  -- keep: [{"id": "...", "title": "ตอนที่ 1", "questionIds": ["<uuid>", ...]}, ...].
+  -- shuffle_questions only reorders within a part. Null = one untitled part, questions in
+  -- alphabetical order of their text (how every exam was ordered before this column).
+  question_sections jsonb
 );
 
 -- QUESTIONS: Linked to Exams

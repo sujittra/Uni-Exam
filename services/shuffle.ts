@@ -1,4 +1,4 @@
-import { Exam, Question, QuestionType } from '../types';
+import { Exam, Question, QuestionSection, QuestionType } from '../types';
 
 // Per-student randomisation of question and MCQ-choice order.
 //
@@ -65,10 +65,34 @@ export const buildOptionOrders = (exam: Exam, studentId: string): Record<string,
   return orders;
 };
 
+export interface SectionGroup {
+  section: QuestionSection;
+  questions: Question[];
+}
+
+// The exam's questions split into its sections, in section order, each keeping the order
+// the questions have in exam.questions. A question whose sectionId names no section (an
+// exam from before sections, or the offline mock) lands in the first one, so nothing is
+// ever dropped.
+export const groupBySection = (exam: Pick<Exam, 'questions' | 'questionSections'>): SectionGroup[] => {
+  const sections = exam.questionSections?.length ? exam.questionSections : [{ id: '', title: '' }];
+  const groups = sections.map((section) => ({ section, questions: [] as Question[] }));
+  const byId = new Map(groups.map((g) => [g.section.id, g]));
+  exam.questions.forEach((q) => (byId.get(q.sectionId || '') || groups[0]).questions.push(q));
+  return groups;
+};
+
 // The exam as this particular student should see it: questions reordered if the exam says
-// so. Options are NOT rewritten here — they stay in their original order so the stored
+// so — within each section only, so a multiple-choice part never mixes into a short-answer
+// part. Options are NOT rewritten here — they stay in their original order so the stored
 // answer index keeps its original meaning; display order comes from buildOptionOrders.
+//
+// The first section's seed is the one the whole exam used before sections existed, so an
+// exam with a single section gives every student exactly the order it always did.
 export const examForStudent = (exam: Exam, studentId: string): Exam => {
   if (!exam.shuffleQuestions) return exam;
-  return { ...exam, questions: seededShuffle(exam.questions, `${studentId}:${exam.id}`) };
+  const questions = groupBySection(exam).flatMap((g, i) =>
+    seededShuffle(g.questions, i === 0 ? `${studentId}:${exam.id}` : `${studentId}:${exam.id}:${g.section.id}`)
+  );
+  return { ...exam, questions };
 };
