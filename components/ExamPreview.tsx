@@ -28,6 +28,10 @@ export const ExamPreview: React.FC<{ exam: Exam; onClose: () => void }> = ({ exa
   );
   const groups = useMemo(() => groupBySection(examForStudent(exam, seed)), [exam, seed]);
   const showSectionHeaders = groups.length > 1 || groups.some((g) => g.section.title.trim());
+  const shuffles = !!exam.shuffleQuestions || !!exam.shuffleOptions;
+  // Shown so every press of "สุ่มใหม่" visibly does something, even when a small exam
+  // happens to come out in the same order again.
+  const sampleStudent = seed.slice(-5).toUpperCase();
   let shown = 0;
 
   return (
@@ -39,12 +43,19 @@ export const ExamPreview: React.FC<{ exam: Exam; onClose: () => void }> = ({ exa
             <h3 className="font-bold text-gray-800 truncate">{exam.title || 'Untitled Exam'}</h3>
             <p className="text-xs text-gray-500">
               สลับข้อ: {exam.shuffleQuestions ? 'เปิด (ภายใน Section)' : 'ปิด'} · สลับตัวเลือก: {exam.shuffleOptions ? 'เปิด' : 'ปิด'}
-              {' · '}ตัวอย่างลำดับของนักศึกษาหนึ่งคน
+              {shuffles && <> · ลำดับของนักศึกษาสมมติ <span className="font-mono font-bold text-purple-700">#{sampleStudent}</span></>}
             </p>
+            {!shuffles && (
+              <p className="text-xs text-amber-700 mt-0.5">
+                ข้อสอบนี้ไม่ได้เปิดการสุ่มลำดับ นักศึกษาทุกคนจึงเห็นลำดับนี้เหมือนกัน — เปิดได้ที่ "การสุ่มลำดับ" ในหน้าแก้ไข
+              </p>
+            )}
           </div>
-          <Button size="sm" variant="secondary" onClick={() => setSeed(newSeed())} disabled={!exam.shuffleQuestions && !exam.shuffleOptions}>
-            <span className="inline-flex items-center gap-1.5"><RefreshIcon className="w-4 h-4" /> สุ่มใหม่</span>
-          </Button>
+          {shuffles && (
+            <Button size="sm" variant="secondary" onClick={() => setSeed(newSeed())}>
+              <span className="inline-flex items-center gap-1.5"><RefreshIcon className="w-4 h-4" /> สุ่มใหม่</span>
+            </Button>
+          )}
           <button onClick={onClose} aria-label="ปิด" className="p-2 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100">
             <CloseIcon className="w-5 h-5" />
           </button>
