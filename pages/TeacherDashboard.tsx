@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { User, Exam, Question, QuestionType, StudentProgress, CodeLanguage, CodeInputMode } from '../types';
 import { saveExam, deleteExam, getExamsForTeacher, getLiveProgress, importStudents, updateExamStatus, getExamResults, uploadExamImage, getStudents, recalculateExamScores, reopenStudentProgress, updateStudent, deleteStudents, assignMajorToStudents, isAssignedToStudent, StudentImportRow, QuestionStat, getStudentAnswers, setQuestionScore, StudentAnswers, getExamActivity, describeAttempt } from '../services/dataService';
-import { examForStudent } from '../services/shuffle';
+import { examForStudent, groupBySection } from '../services/shuffle';
 import { effectiveDurationSeconds } from '../services/examTime';
 import { loadView, saveView } from '../services/session';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
+import { ExamPreview } from '../components/ExamPreview';
 import {
   AlertTriangleIcon, CameraIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon,
   ChevronUpIcon, CloseIcon, CodeIcon, CopyIcon, DownloadIcon, LiveDotIcon, PencilIcon,
@@ -125,6 +126,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ user, onLogo
   
   // Editor State
   const [editingExam, setEditingExam] = useState<Exam | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   
   // Import State
@@ -241,12 +243,13 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ user, onLogo
       durationMinutes: 60,
       isActive: false,
       createdBy: user.id, // Assign ownership to current teacher
-      questions: []
+      questions: [],
+      questionSections: [{ id: `s${Date.now()}`, title: '' }]
     };
     setEditingExam(newExam);
   };
 
-  const handleEditExam = (exam: Exam) => { setEditingExam(JSON.parse(JSON.stringify(exam))); };
+  const handleEditExam = (exam: Exam) => { setEditingExam(inSectionOrder(JSON.parse(JSON.stringify(exam)))); };
 
   // Duplicate an exam into a fresh, closed copy and jump straight into editing it.
   // `exams` already has hidden test cases merged in (getExamsForTeacher does that), so the
@@ -478,9 +481,68 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ user, onLogo
   };
 
   // --- EDITOR HELPERS ---
-  const addQuestion = (type: QuestionType) => {
+  // Sections. editingExam.questions is kept in section order (what the save sends, and what
+  // the server records as the question order), so every change that moves a question
+  // between or around sections goes back through inSectionOrder.
+  const inSectionOrder = (exam: Exam): Exam => {
+    const withSections = exam.questionSections?.length
+      ? exam
+      : { ...exam, questionSections: [{ id: 'default', title: '' }] };
+    return {
+      ...withSections,
+      questions: groupBySection(withSections).flatMap(g => g.questions.map(q => ({ ...q, sectionId: g.section.id }))),
+    };
+  };
+  const addSection = () => {
+    if (!editingExam) return;
+    const ex = inSectionOrder(editingExam);
+    setEditingExam({ ...ex, questionSections: [...ex.questionSections!, { id: `s${Date.now()}`, title: '' }] });
+  };
+  const updateSectionTitle = (sectionId: string, title: string) => {
+    if (!editingExam) return;
+    const ex = inSectionOrder(editingExam);
+    setEditingExam({ ...ex, questionSections: ex.questionSections!.map(s => s.id === sectionId ? { ...s, title } : s) });
+  };
+  const moveSection = (sectionId: string, delta: -1 | 1) => {
+    if (!editingExam) return;
+    const ex = inSectionOrder(editingExam);
+    const list = [...ex.questionSections!];
+    const from = list.findIndex(s => s.id === sectionId);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= list.length) return;
+    [list[from], list[to]] = [list[to], list[from]];
+    setEditingExam(inSectionOrder({ ...ex, questionSections: list }));
+  };
+  const removeSection = (sectionId: string, label: string) => {
+    if (!editingExam) return;
+    const ex = inSectionOrder(editingExam);
+    if (ex.questionSections!.length <= 1) return;
+    const count = ex.questions.filter(q => q.sectionId === sectionId).length;
+    const message = count > 0
+      ? `ลบ ${label} พร้อมคำถาม ${count} ข้อในนั้น?\n(ถ้าต้องการเก็บคำถามไว้ ให้ย้ายไป Section อื่นก่อน)`
+      : `ลบ ${label}?`;
+    if (!window.confirm(message)) return;
+    setEditingExam({
+      ...ex,
+      questionSections: ex.questionSections!.filter(s => s.id !== sectionId),
+      questions: ex.questions.filter(q => q.sectionId !== sectionId),
+    });
+  };
+  // Moves a question to the end of another section.
+  const moveQuestionToSection = (qId: string, sectionId: string) => {
+    if (!editingExam) return;
+    const q = editingExam.questions.find(x => x.id === qId);
+    if (!q) return;
+    setEditingExam(inSectionOrder({
+      ...editingExam,
+      questions: [...editingExam.questions.filter(x => x.id !== qId), { ...q, sectionId }],
+    }));
+  };
+
+  const addQuestion = (type: QuestionType, sectionId?: string) => {
     if (!editingExam) return;
     const newQ: Question = {
+      sectionId,
       id: `q${Date.now()}`,
       type,
       text: 'New Question',
@@ -493,7 +555,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ user, onLogo
       inputMode: type === QuestionType.JAVA_CODE ? 'stdin' : undefined,
       acceptedAnswers: type === QuestionType.SHORT_ANSWER ? [''] : undefined
     };
-    setEditingExam({ ...editingExam, questions: [...editingExam.questions, newQ] });
+    setEditingExam(inSectionOrder({ ...editingExam, questions: [...editingExam.questions, newQ] }));
   };
   const updateQuestion = (qId: string, updates: Partial<Question>) => {
     if (!editingExam) return;
@@ -1005,11 +1067,13 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ user, onLogo
      /* ... (Editor Code - Same as previous, omitted for brevity) ... */
      return (
         <div className="min-h-screen bg-gray-100 pb-20">
+           {showPreview && <ExamPreview exam={editingExam} onClose={() => setShowPreview(false)} />}
            {/* Re-using previous editor code structure exactly */}
            <div className="bg-white shadow sticky top-0 z-50 border-b border-gray-200">
               <div className="container mx-auto px-4 py-4 flex justify-between items-center">
                  <h2 className="text-xl font-bold text-gray-800">Edit Exam</h2>
                  <div className="flex gap-2">
+                   <Button variant="outline" onClick={() => setShowPreview(true)} disabled={isSaving}>Preview as student</Button>
                    <Button variant="secondary" onClick={() => setEditingExam(null)} disabled={isSaving}>Cancel</Button>
                    <Button onClick={handleSaveExam} disabled={isSaving}>{isSaving ? 'Saving & Regrading...' : 'Save Changes'}</Button>
                  </div>
@@ -1057,7 +1121,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ user, onLogo
                          />
                          <span>
                             สลับลำดับข้อ
-                            <span className="block text-xs text-gray-400">นักศึกษาแต่ละคนเห็นข้อ 1 ไม่เหมือนกัน — Each student gets their own question order</span>
+                            <span className="block text-xs text-gray-400">สลับเฉพาะภายใน Section เดียวกัน ลำดับ Section คงเดิม — Shuffled within each section only</span>
                          </span>
                       </label>
                       <label className="flex items-start gap-2 text-sm text-gray-600 cursor-pointer">
@@ -1182,18 +1246,55 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ user, onLogo
               <div className="space-y-4">
                  <div className="flex justify-between items-end">
                     <h3 className="text-lg font-bold text-gray-700">Questions ({editingExam.questions.length})</h3>
-                    <div className="flex gap-2 text-sm">
-                      <Button size="sm" variant="outline" onClick={() => addQuestion(QuestionType.MULTIPLE_CHOICE)}>+ MCQ</Button>
-                      <Button size="sm" variant="outline" onClick={() => addQuestion(QuestionType.SHORT_ANSWER)}>+ Short Answer</Button>
-                      <Button size="sm" variant="outline" onClick={() => addQuestion(QuestionType.JAVA_CODE)}>+ Code (Java/Python)</Button>
-                    </div>
                  </div>
-                 {editingExam.questions.map((q, idx) => (
+                 {(() => {
+                    const groups = groupBySection(editingExam);
+                    // Numbered straight through the exam, not restarting per section, so
+                    // "ข้อ 7" means the same thing in the editor, the monitor and the results.
+                    const numberOf = new Map(groups.flatMap(g => g.questions).map((q, i) => [q.id, i]));
+                    return groups.map((g, gIdx) => {
+                    const sectionLabel = g.section.title.trim() || `Section ${gIdx + 1}`;
+                    const sectionScore = g.questions.reduce((sum, q) => sum + (Number(q.score) || 0), 0);
+                    return (
+                 <div key={g.section.id} className="space-y-4 rounded-2xl border-2 border-purple-100 bg-purple-50/40 p-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                       <span className="text-xs font-bold text-purple-700 uppercase">Section {gIdx + 1}</span>
+                       <input
+                          className="flex-1 min-w-[12rem] p-2 border border-purple-200 rounded bg-white font-medium"
+                          placeholder="ชื่อ Section (ไม่บังคับ) เช่น ตอนที่ 1 ปรนัย"
+                          value={g.section.title}
+                          onChange={(e) => updateSectionTitle(g.section.id, e.target.value)}
+                       />
+                       <span className="text-xs text-gray-500">{g.questions.length} ข้อ · {sectionScore} คะแนน</span>
+                       <div className="flex items-center">
+                          <button onClick={() => moveSection(g.section.id, -1)} disabled={gIdx === 0} title="เลื่อน Section ขึ้น" aria-label="เลื่อน Section ขึ้น" className="p-1.5 rounded text-gray-400 hover:text-purple-700 hover:bg-purple-100 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-gray-400"><ChevronUpIcon className="w-4 h-4" /></button>
+                          <button onClick={() => moveSection(g.section.id, 1)} disabled={gIdx === groups.length - 1} title="เลื่อน Section ลง" aria-label="เลื่อน Section ลง" className="p-1.5 rounded text-gray-400 hover:text-purple-700 hover:bg-purple-100 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-gray-400"><ChevronDownIcon className="w-4 h-4" /></button>
+                          <button onClick={() => removeSection(g.section.id, sectionLabel)} disabled={groups.length <= 1} title="ลบ Section" aria-label="ลบ Section" className="p-1.5 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-gray-400"><TrashIcon className="w-4 h-4" /></button>
+                       </div>
+                    </div>
+                    {g.questions.length === 0 && (
+                       <p className="text-sm text-gray-400 text-center py-4">ยังไม่มีคำถามใน Section นี้</p>
+                    )}
+                 {g.questions.map((q) => { const idx = numberOf.get(q.id) ?? 0; return (
                     <Card key={q.id}>
                        {/* Delete belongs on its own header row: floated over the card it
                            landed on top of the Score field in the corner below. */}
                        <div className="flex items-center justify-between gap-4 pb-3 mb-4 border-b border-gray-100">
                           <span className="bg-purple-100 text-purple-700 font-bold px-3 py-1 rounded text-sm">Q{idx+1}</span>
+                          {groups.length > 1 && (
+                             <select
+                                className="ml-auto p-1 border rounded text-xs text-gray-600 bg-white"
+                                value={g.section.id}
+                                onChange={(e) => moveQuestionToSection(q.id, e.target.value)}
+                                title="ย้ายข้อนี้ไป Section อื่น"
+                             >
+                                {groups.map((other, oIdx) => (
+                                   <option key={other.section.id} value={other.section.id}>
+                                      {other.section.id === g.section.id ? 'อยู่ใน ' : 'ย้ายไป '}{other.section.title.trim() || `Section ${oIdx + 1}`}
+                                   </option>
+                                ))}
+                             </select>
+                          )}
                           <button
                              onClick={() => removeQuestion(q.id, idx + 1)}
                              title={`ลบข้อ ${idx + 1}`}
@@ -1319,7 +1420,22 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ user, onLogo
                           )}
                        </div>
                     </Card>
-                 ))}
+                 ); })}
+                    <div className="flex flex-wrap gap-2 text-sm">
+                      <Button size="sm" variant="outline" onClick={() => addQuestion(QuestionType.MULTIPLE_CHOICE, g.section.id)}>+ MCQ</Button>
+                      <Button size="sm" variant="outline" onClick={() => addQuestion(QuestionType.SHORT_ANSWER, g.section.id)}>+ Short Answer</Button>
+                      <Button size="sm" variant="outline" onClick={() => addQuestion(QuestionType.JAVA_CODE, g.section.id)}>+ Code (Java/Python)</Button>
+                    </div>
+                 </div>
+                    );
+                    });
+                 })()}
+                 <button
+                    onClick={addSection}
+                    className="w-full py-3 rounded-2xl border-2 border-dashed border-purple-200 text-purple-700 font-medium hover:bg-purple-50 transition-colors"
+                 >
+                    + เพิ่ม Section
+                 </button>
               </div>
            </div>
         </div>

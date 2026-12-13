@@ -481,6 +481,26 @@ const actions: Record<string, Handler> = {
     const saved = [...keepers.map((q) => ({ q, id: q.id })), ...newcomers.map((q, i) => ({ q, id: insertedIds[i] }))]
       .filter(({ id }) => !!id);
 
+    // The sections and the order of the questions in them. The question table keeps no
+    // order, so this column is the only record of it; it can only be written now that new
+    // questions have their real ids. Questions are placed by their sectionId in the order
+    // the editor sent them, and one naming no known section goes to the first.
+    const finalId = new Map(saved.map(({ q, id }) => [q, id]));
+    const rawSections: any[] = Array.isArray(exam.questionSections) ? exam.questionSections : [];
+    const layout = (rawSections.length ? rawSections : [{ id: 'default', title: '' }]).map((s: any, i: number) => ({
+      id: String(s?.id || `s${i}`).slice(0, 64),
+      title: String(s?.title || '').slice(0, 200),
+      questionIds: [] as string[],
+    }));
+    const sectionById = new Map(layout.map((s) => [s.id, s]));
+    incoming.forEach((q) => {
+      const id = finalId.get(q);
+      if (id) (sectionById.get(String(q.sectionId || '')) || layout[0]).questionIds.push(id);
+    });
+    // Reported only after everything else is saved, so a database without the column
+    // (migration 004 not run yet) still gets its questions and hidden cases.
+    const { error: layoutError } = await pgUpdate('exams', `id=eq.${examId}`, { question_sections: layout });
+
     // Which questions currently have hidden cases, in one query, so questions that have
     // none and are keeping none can be skipped entirely.
     const { data: existingHidden } = saved.length
@@ -506,6 +526,14 @@ const actions: Record<string, Handler> = {
     // Editing an exam changes what the answers are worth, so the stored scores are brought
     // back in line straight away rather than waiting for someone to press Re-grade.
     await rescoreExam(examId).catch(() => {});
+    if (layoutError) {
+      throw new HttpError(
+        500,
+        /question_sections/.test(layoutError.message)
+          ? 'ยังไม่ได้รัน migrations/004_question_sections.sql — คำถามถูกบันทึกแล้ว แต่ Section และลำดับข้อยังไม่ถูกบันทึก'
+          : layoutError.message
+      );
+    }
     return { examId };
   },
 

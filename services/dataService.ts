@@ -1,4 +1,4 @@
-import { CodeLanguage, Exam, Question, QuestionType, StudentProgress, TestCase, User, UserRole } from '../types';
+import { CodeLanguage, Exam, Question, QuestionSection, QuestionType, StudentProgress, TestCase, User, UserRole } from '../types';
 import { loadToken, saveToken, clearToken } from './session';
 import {
   calculateScore as scoreAnswers,
@@ -165,8 +165,46 @@ const mapExam = (e: any): Exam => ({
   assignedSections: e.assigned_sections || [],
   assignedMajors: e.assigned_majors || [],
   createdBy: e.created_by, // Map DB column
-  questions: (e.questions || []).map(mapQuestion).sort((a: Question, b: Question) => a.text.localeCompare(b.text))
+  ...mapQuestionLayout(e)
 });
+
+// The question table keeps no order, so exams.question_sections holds it:
+// [{ id, title, questionIds }] in display order. An exam saved before that column existed
+// has none, and gets the order it always had — alphabetical by question text — as one
+// untitled section, so a student halfway through it lands on the same question index.
+const DEFAULT_SECTION_ID = 'default';
+const mapQuestionLayout = (e: any): { questions: Question[]; questionSections: QuestionSection[] } => {
+  const all: Question[] = (e.questions || [])
+    .map(mapQuestion)
+    .sort((a: Question, b: Question) => a.text.localeCompare(b.text));
+  const layout: any[] = Array.isArray(e.question_sections) ? e.question_sections : [];
+  if (layout.length === 0) {
+    return {
+      questions: all.map((q) => ({ ...q, sectionId: DEFAULT_SECTION_ID })),
+      questionSections: [{ id: DEFAULT_SECTION_ID, title: '' }],
+    };
+  }
+
+  const byId = new Map(all.map((q) => [q.id, q]));
+  const placed = new Set<string>();
+  const questionSections: QuestionSection[] = [];
+  const questions: Question[] = [];
+  layout.forEach((s, i) => {
+    const id = String(s?.id || `s${i}`);
+    questionSections.push({ id, title: String(s?.title || '') });
+    (Array.isArray(s?.questionIds) ? s.questionIds : []).forEach((qid: any) => {
+      const q = byId.get(qid);
+      if (q && !placed.has(q.id)) {
+        placed.add(q.id);
+        questions.push({ ...q, sectionId: id });
+      }
+    });
+  });
+  // Anything the layout doesn't mention still has to be shown and graded somewhere.
+  const lastId = questionSections[questionSections.length - 1].id;
+  all.filter((q) => !placed.has(q.id)).forEach((q) => questions.push({ ...q, sectionId: lastId }));
+  return { questions, questionSections };
+};
 
 // correctOptionIndex and acceptedAnswers are absent from anything the server sends a
 // student — the answer key does not leave api/ any more — so they land as undefined here,

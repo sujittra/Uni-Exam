@@ -50,6 +50,16 @@ export interface Question {
   inputMode?: CodeInputMode; // How test case inputs are fed to the program, defaults to 'stdin'
   // For Short Answer
   acceptedAnswers?: string[];
+  // Which part of the exam this question sits in (QuestionSection.id). Questions are only
+  // ever shuffled within their own section.
+  sectionId?: string;
+}
+
+// A part of an exam ("ตอนที่ 1 ปรนัย"). Not to be confused with assignedSections, which are
+// the class groups (SEC01) an exam is given to.
+export interface QuestionSection {
+  id: string;
+  title: string; // May be empty: an exam that never split into parts has one untitled section
 }
 
 export interface Exam {
@@ -59,6 +69,9 @@ export interface Exam {
   assignedSections: string[]; // e.g., ["SEC01", "SEC02"]
   assignedMajors?: string[]; // ANDed with assignedSections; empty means "any major"
   questions: Question[];
+  // The exam's parts, in order. Questions belong to one by sectionId, and exam.questions is
+  // kept in section order. Always at least one once loaded (see mapExam).
+  questionSections?: QuestionSection[];
   durationMinutes: number;
   isActive: boolean;
   shuffleQuestions?: boolean; // Each student sees the questions in their own order
