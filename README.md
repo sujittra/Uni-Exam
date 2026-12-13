@@ -72,6 +72,49 @@ out in: `GET /api/judge` lists the account's compilers (no submission quota spen
 `GET /api/judge?version=<compilerId>` reports what that compiler says `sys.version` is (one
 submission).
 
+## Short answers
+
+Each accepted answer has its own box in the editor (+ เพิ่มคำตอบ adds one, ✕ removes
+one), so an answer may contain spaces, line breaks and characters like `, \ /`. A
+question takes as many boxes as it has acceptable forms.
+
+Matching ([api/_scoring.ts](api/_scoring.ts)) is exact, because some questions are about
+strings or printed patterns:
+
+| Counts | Ignored |
+| --- | --- |
+| Upper/lower case, spaces inside a line, line breaks, spaces at the start of a line | Windows line endings, spaces at the end of a line, blank lines before or after the answer |
+
+So `new york` does not match `NewYork`, `pop`↵`push` does not match `pop,push`, and
+`␣␣*` does not match `*`. A blank answer, or one of only spaces, always scores 0.
+
+This used to ignore case and all whitespace. Re-grading an exam written for those rules
+can lower marks — add the other forms as extra accepted answers first.
+
+## Sections and question order
+
+An exam is split into sections (ตอนที่ 1 ปรนัย, ตอนที่ 2 เติมคำ ...). In the editor each
+section has its own title, its own + MCQ / + Short Answer / + Code buttons, ↑ ↓ to
+reorder it, and a delete. With more than one section, each question has a dropdown to
+move it to another section. Questions are numbered straight through the exam.
+
+With "สลับลำดับข้อ" on, questions are shuffled **within their section only**; the sections
+keep their order. Students see the section title above each question.
+
+The `questions` table keeps no order. `exams.question_sections`
+([migration 004](migrations/004_question_sections.sql)) holds both the sections and the
+order: `[{id, title, questionIds}]`. Before it, questions were sorted alphabetically by
+their text on every load, which is why the editor seemed to reorder them after a save.
+An exam saved before 004 has no layout and loads as one untitled section in that old
+order. The first section also shuffles with the old seed, so a student halfway through
+keeps the same questions in the same places. The exam's first save after the deploy
+writes the layout without changing the order.
+
+**Preview as student** (in the editor's top bar) shows the whole exam on one page in the
+order one made-up student would get it. It reads the unsaved editor state and uses the
+same shuffle as the exam page. "สุ่มใหม่" draws another student. An exam with no
+shuffling switched on shows a note instead of that button.
+
 ## Before an exam
 
 1. **Check the judge.** Signed in as a teacher, in the browser console:
