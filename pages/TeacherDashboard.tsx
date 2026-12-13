@@ -1232,7 +1232,26 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ user, onLogo
                           {q.type === QuestionType.SHORT_ANSWER && (
                             <div className="space-y-2 bg-gray-50 p-3 rounded">
                                <p className="text-xs font-bold text-gray-500 uppercase">Accepted Answers</p>
-                               <textarea className="w-full p-2 border rounded text-sm" placeholder="Enter acceptable answers separated by commas" value={q.acceptedAnswers?.join(', ')} onChange={(e) => updateQuestion(q.id, { acceptedAnswers: e.target.value.split(',').map(s => s.trim()) })} />
+                               <p className="text-xs text-gray-400">หนึ่งช่องต่อหนึ่งคำตอบที่ยอมรับ — ตรวจแบบตรงตัว: ตัวพิมพ์เล็ก/ใหญ่ ช่องว่างระหว่างคำ และการขึ้นบรรทัดใหม่มีผล (ช่องว่างหน้าบรรทัดนับ แต่ช่องว่างท้ายบรรทัดและบรรทัดว่างหัว-ท้ายไม่นับ) ถ้ายอมรับหลายรูปแบบให้เพิ่มช่อง</p>
+                               {(q.acceptedAnswers?.length ? q.acceptedAnswers : ['']).map((ans, aIdx, list) => (
+                                 <div key={aIdx} className="flex items-start gap-2">
+                                    <textarea
+                                       rows={Math.max(1, ans.split('\n').length)}
+                                       className="flex-1 p-1 border rounded text-sm font-mono bg-white resize-y whitespace-pre"
+                                       placeholder={`คำตอบที่ ${aIdx + 1} (กด Enter เพื่อขึ้นบรรทัดใหม่)`}
+                                       value={ans}
+                                       onChange={(e) => { const next = [...list]; next[aIdx] = e.target.value; updateQuestion(q.id, { acceptedAnswers: next }); }}
+                                    />
+                                    <button
+                                       onClick={() => updateQuestion(q.id, { acceptedAnswers: list.filter((_, i) => i !== aIdx) })}
+                                       disabled={list.length <= 1}
+                                       aria-label="ลบคำตอบ"
+                                       title="ลบคำตอบ"
+                                       className="mt-1.5 text-gray-400 hover:text-red-600 disabled:opacity-30 disabled:hover:text-gray-400"
+                                    ><CloseIcon className="w-4 h-4" /></button>
+                                 </div>
+                               ))}
+                               <Button size="sm" variant="secondary" onClick={() => updateQuestion(q.id, { acceptedAnswers: [...(q.acceptedAnswers?.length ? q.acceptedAnswers : ['']), ''] })}>+ เพิ่มคำตอบ</Button>
                             </div>
                           )}
                           {q.type === QuestionType.JAVA_CODE && (

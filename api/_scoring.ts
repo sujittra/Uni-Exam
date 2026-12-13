@@ -17,15 +17,19 @@ export interface ScorableQuestion {
   acceptedAnswers?: string[] | null;
 }
 
-// Short answers are compared with punctuation-ish differences flattened: case, all
-// whitespace, and newlines-as-commas (so "pop\npush" matches "pop,push").
+// Short answers are compared exactly: case and inner whitespace count, because some
+// questions are about strings, where "new york" and "NewYork" are different answers.
+// Line breaks count too, so a multi-line answer must break where the key does. Only what
+// nobody can see is forgiven: Windows line endings, spaces at the end of a line, and blank
+// lines before the first or after the last (a stray Enter). Spaces at the start of a line
+// do count — indentation is part of the answer to a "print this pattern" question.
 export const normalizeAnswerText = (text: any): string => {
   if (!text) return '';
-  if (typeof text === 'object' && text.code) return String(text.code).toLowerCase().replace(/\s+/g, '');
-  return String(text)
-    .toLowerCase()
-    .replace(/[\n\r]+/g, ',')
-    .replace(/\s+/g, '');
+  const raw = typeof text === 'object' && text.code ? text.code : text;
+  return String(raw)
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]+$/gm, '')
+    .replace(/^\n+|\n+$/g, '');
 };
 
 // Whether a code answer earns its marks. The default is the verdict recorded on the answer
@@ -74,6 +78,9 @@ export const scoreQuestion = (
 
   if (question.type === 'SHORT_ANSWER') {
     const given = normalizeAnswerText(answer);
+    // A blank accepted-answer box (an added row never filled in) must not match a student
+    // who typed only spaces, which also normalizes to ''.
+    if (!given) return 0;
     return question.acceptedAnswers?.some((a) => normalizeAnswerText(a) === given) ? question.score : 0;
   }
 
